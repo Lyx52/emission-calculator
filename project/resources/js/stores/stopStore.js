@@ -48,6 +48,10 @@ export const useStopStore = defineStore('stops', {
                 }
             }, 300)
         },
+        clearSelected() {
+            this.selectedStopFrom = null;
+            this.results = [];
+        },
         async selectedFrom(item) {
             this.selectedStopFrom = item;
             this.results = [];
@@ -61,7 +65,6 @@ export const useStopStore = defineStore('stops', {
             await this.fetchTrip();
         },
         async fetchTrip() {
-            console.log(this.selectedStopFrom?.id, this.selectedStopTo?.id)
             if (this.selectedStopFrom?.id && this.selectedStopTo?.id) {
                 const tripStore = useTripStore();
                 await tripStore.fetch(this.selectedStopFrom?.id, this.selectedStopTo?.id)

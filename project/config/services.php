@@ -37,6 +37,7 @@ return [
 
     'google' => [
         'maps' => [
+            'public_key' => env('GOOGLE_MAPS_API_PUBLIC_KEY'),
             'key' => env('GOOGLE_MAPS_API_KEY'),
             'url' => env('GOOGLE_MAPS_API_URL'),
         ]

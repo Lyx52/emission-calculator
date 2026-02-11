@@ -16,6 +16,9 @@ const tableColumns = [
     { key: 'distance', label: 'Distance (km)' },
     { key: 'arrival', label: 'Pienāk' }
 ]
+const distanceBetweenFromTo = computed(() => directionStore.legs.length <= 0 ? 0 : directionStore.legs.reduce((res, value, index) => {
+    return index >= tripStore.toStopIndex && index <= tripStore.fromStopIndex ? res + (value.distance.value / 1000) : res;
+}, 0));
 
 const tableData = computed(() => directionStore.legs.length <= 0 ? [] :
     [
@@ -47,6 +50,8 @@ const tableData = computed(() => directionStore.legs.length <= 0 ? [] :
                 :filter-local="false"
                 display-key="name"
                 placeholder="Meklēt pieturu..."
+                @focusin="stopStore.clearSelected"
+                reset-on-focus
                 @query="stopStore.searchStops"
                 @change="stopStore.selectedFrom"
             />
@@ -60,10 +65,14 @@ const tableData = computed(() => directionStore.legs.length <= 0 ? [] :
                 placeholder="Meklēt pieturu..."
                 @query="stopStore.searchStops"
                 @change="stopStore.selectedTo"
+                reset-on-focus
             />
         </div>
         <TripCard />
         <MapRoute />
+        <div v-if="tripStore.fromStopIndex >= 0 && tripStore.toStopIndex >= 0" class="bg-blue-600 p-4 text-white flex justify-between items-start rounded rounded-lg">
+            {{ tripStore.fromStop?.stop_name }} - {{ tripStore.toStop?.stop_name }} = {{ Math.round(distanceBetweenFromTo * 100) / 100 }} km
+        </div>
         <BaseTable :columns="tableColumns" :rows="tableData" />
     </div>
 </template>

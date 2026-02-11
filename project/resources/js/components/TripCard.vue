@@ -16,7 +16,7 @@ const tripStore = useTripStore();
             </div>
             <div class="text-right">
                 <div class="text-lg font-bold">
-                    {{ tripStore.fromStop?.departure_time }} - {{ tripStore.toStop?.arrival_time }}
+                    {{ tripStore.startStop?.departure_time }} - {{ tripStore.endStop?.arrival_time }}
                 </div>
                 <div class="text-xs opacity-80">Attiet - Pienāk</div>
             </div>

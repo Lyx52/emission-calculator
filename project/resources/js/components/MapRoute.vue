@@ -6,6 +6,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import {useDirectionStore} from "../stores/directionStore.js";
+import {useTripStore} from "../stores/tripStore.js";
 
 const mapRef = ref(null);
 let map = null;
@@ -13,7 +14,10 @@ let markers = [];
 let lines = [];
 
 const directionStore = useDirectionStore();
-const { polylines, points } = storeToRefs(directionStore);
+const { legs, points } = storeToRefs(directionStore);
+
+const tripStore = useTripStore();
+const { fromStopIndex, toStopIndex } = storeToRefs(tripStore);
 
 const initMap = () => {
     map = new google.maps.Map(mapRef.value, {
@@ -32,10 +36,10 @@ const clearMarkers = () => {
     markers = [];
 };
 
-const addLine = (path) => {
+const addLine = (path, strokeColor = "#4285F4") => {
     const line = new google.maps.Polyline({
         path: path,
-        strokeColor: "#4285F4",
+        strokeColor: strokeColor,
         strokeWeight: 5,
     });
 
@@ -48,7 +52,7 @@ const addLine = (path) => {
     map.fitBounds(bounds);
 }
 
-const addMarker = (coordinates, options) => {
+const addMarker = (coordinates, iconOptions = {}) => {
     const marker = new google.maps.Marker({
         position: coordinates,
         map: map,
@@ -58,21 +62,29 @@ const addMarker = (coordinates, options) => {
             fillColor: "#FFFFFF",
             fillOpacity: 1,
             strokeWeight: 2,
-            strokeColor: "#4285F4"
+            strokeColor: "#4285F4",
+            ...iconOptions
         },
     });
 
     markers.push(marker);
 }
 
-watch([polylines, points], ([newPolylines, newCoordinates]) => {
+watch([legs, points, fromStopIndex, toStopIndex], ([newLegs, newCoordinates, newFromStopIndex, newToStopIndex]) => {
     if (!map) {
         return;
     }
 
     clearLines();
-    for (const polyline of newPolylines) {
-        addLine(polyline);
+    for (let i = 0; i < newLegs.length; i++) {
+        let color = i >= newToStopIndex && i <= newFromStopIndex ? "#de1212" : "#4285F4";
+        const leg = newLegs[i];
+        let polylines = [];
+        for (const step of (leg?.steps ?? [])) {
+            polylines = [...polylines, ...google.maps.geometry.encoding.decodePath(step?.polyline?.points ?? '')];
+        }
+
+        addLine(polylines, color);
     }
 
     clearMarkers();

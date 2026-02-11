@@ -27,7 +27,7 @@ class TripController extends Controller
                 $query->where('stop_id', $from);
             })
             ->whereHas('stopTimes', function ($query) use ($to) {
-                $query->where('stop_id', $to);
+                $query->where('id', $to);
             })
             ->first();
 

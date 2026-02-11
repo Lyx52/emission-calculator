@@ -7,8 +7,10 @@ export const useTripStore = defineStore('trips', {
         routeName: null,
         routeCode: null,
         stops: [],
-        fromStop: null,
-        toStop: null,
+        startStop: null,
+        endStop: null,
+        fromStopIndex: -1,
+        toStopIndex: -1,
         loading: false,
         error: null
     }),
@@ -30,13 +32,13 @@ export const useTripStore = defineStore('trips', {
                 } else {
                     this.routeName = response?.route?.route_long_name;
                     this.routeCode = response?.route?.route_short_name;
-                    this.fromStop = response?.stop_times?.length > 0 ? response.stop_times[0] : null;
-                    this.toStop = response?.stop_times?.length > 0 ? response.stop_times[response.stop_times.length - 1] : null;
-                    this.stops = response?.stop_times?.map((stop) => ({
-                        ...stop,
-                        ...stop.stop
-                    })) ?? [];
+                    this.startStop = response?.stop_times?.length > 0 ? response.stop_times[0] : null;
+                    this.endStop = response?.stop_times?.length > 0 ? response.stop_times[response.stop_times.length - 1] : null;
+
+                    this.stops = response?.stop_times ?? [];
                     this.currentTrip = response;
+                    this.fromStopIndex = this.stops.map(e => e.stop_id).indexOf(Number(stopFromId));
+                    this.toStopIndex = this.stops.map(e => e.id).indexOf(Number(stopToId));
                     const directionStore = useDirectionStore();
                     await directionStore.fetch(response?.id);
                 }
@@ -48,4 +50,12 @@ export const useTripStore = defineStore('trips', {
             }
         }
     },
+    getters: {
+        fromStop(state) {
+            return state.fromStopIndex >= 0 ? state.stops[state.fromStopIndex].stop : null;
+        },
+        toStop(state) {
+            return state.toStopIndex >= 0 ? state.stops[state.toStopIndex].stop : null;
+        },
+    }
 })

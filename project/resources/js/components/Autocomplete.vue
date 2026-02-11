@@ -29,6 +29,10 @@ const props = defineProps({
     placeholder: {
         type: String,
         default: 'Search...'
+    },
+    resetOnFocus: {
+        type: Boolean,
+        default: false
     }
 })
 
@@ -77,6 +81,13 @@ const onInput = (event) => {
     }
 }
 
+const onFocus = (event) => {
+    isOpen.value = true;
+    if (props.resetOnFocus) {
+        searchQuery.value = '';
+    }
+}
+
 const selectItem = (item) => {
     searchQuery.value = getItemLabel(item)
     emit('update:modelValue', item)
@@ -108,7 +119,7 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
                 type="text"
                 :value="searchQuery"
                 @input="onInput"
-                @focus="isOpen = true"
+                @focus="onFocus"
                 :placeholder="placeholder"
                 class="w-full rounded-md border py-2 pl-3 pr-10 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm transition-colors duration-200
                border-gray-300 bg-white text-gray-900 placeholder-gray-400
