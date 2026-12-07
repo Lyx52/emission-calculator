@@ -48,8 +48,8 @@ class GtfsImporter
 
     private function replaceData(): array
     {
+        // cached_direction_legs is keyed by stop positions and deliberately survives imports
         $tables = [
-            'cached_stop_directions', // keyed by trip id, which changes between feeds
             'bus_stop_times', 'bus_trips', 'bus_routes', 'bus_stops', 'bus_stop_groups',
             'bus_calendars', 'bus_calendar_dates', 'bus_shape_lines', 'bus_shapes',
         ];

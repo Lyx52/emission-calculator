@@ -56,6 +56,6 @@ class TripController extends Controller
             return new JsonResponse(['error' => 'Directions are not available for this trip'], 502);
         }
 
-        return new JsonResponse($directions->response);
+        return new JsonResponse($directions);
     }
 }

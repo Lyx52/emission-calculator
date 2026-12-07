@@ -2,11 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Models\CachedStopDirections;
 use App\Services\GtfsImporter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -99,16 +98,99 @@ class GtfsTest extends TestCase
         ]);
     }
 
-    public function test_reimport_replaces_data_and_clears_cached_directions(): void
+    public function test_reimport_replaces_data(): void
     {
-        CachedStopDirections::create(['trip_id' => 1, 'response' => []]);
-
         $counts = app(GtfsImporter::class)->import($this->feed());
 
         $this->assertSame(6, $counts['stops']);
         $this->assertSame(5, $counts['stop_groups']);
         $this->assertSame(6, DB::table('bus_stops')->count());
-        $this->assertSame(0, CachedStopDirections::count());
+    }
+
+    public function test_directions_are_requested_once_and_survive_a_reimport(): void
+    {
+        $this->fakeGoogle();
+
+        $this->getJson('/api/trips/directions/1')
+            ->assertOk()
+            ->assertJsonCount(2, 'legs')
+            ->assertJsonPath('legs.0.start_address', '56.00000,24.00000')
+            ->assertJsonPath('legs.1.end_address', '56.20000,24.20000')
+            ->assertJsonMissingPath('legs.0.steps');
+        app(GtfsImporter::class)->import($this->feed());
+        $this->getJson('/api/trips/directions/1')->assertOk()->assertJsonCount(2, 'legs');
+        // Trip 3 is another trip along the same stops
+        $this->getJson('/api/trips/directions/3')->assertOk()->assertJsonCount(2, 'legs');
+
+        Http::assertSentCount(1);
+    }
+
+    public function test_only_legs_not_seen_before_are_requested(): void
+    {
+        $this->fakeGoogle();
+        $this->getJson('/api/trips/directions/1')->assertOk();
+
+        // Trip 1 now continues to a further stop: the first two legs are already known
+        app(GtfsImporter::class)->import($this->feed(['stop_times.txt' => <<<CSV
+            trip_id, arrival_time, departure_time, stop_id, stop_sequence
+            1, 08:00:00, 08:00:00, 1, 1
+            1, 08:30:00, 08:30:00, 4, 2
+            1, 09:00:00, 09:00:00, 5, 3
+            1, 09:30:00, 09:30:00, 6, 4
+            CSV]));
+        $this->getJson('/api/trips/directions/1')->assertOk()->assertJsonCount(3, 'legs');
+
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request) => $request['origin'] === '56.20000,24.20000'
+            && $request['destination'] === '57.40000,27.00000'
+            && !isset($request['waypoints']));
+    }
+
+    public function test_long_trips_are_split_to_fit_the_waypoint_limit(): void
+    {
+        $this->fakeGoogle();
+        $stops = "stop_id, stop_name, stop_lat, stop_lon\n";
+        $times = "trip_id, arrival_time, departure_time, stop_id, stop_sequence\n";
+        foreach (range(1, 60) as $i) {
+            $stops .= "{$i}, Stop {$i}, " . (56 + $i / 100) . ", 24.0\n";
+            $times .= "1, 08:00:00, 08:00:00, {$i}, {$i}\n";
+        }
+        app(GtfsImporter::class)->import($this->feed(['stops.txt' => $stops, 'stop_times.txt' => $times]));
+
+        $this->getJson('/api/trips/directions/1')->assertOk()->assertJsonCount(59, 'legs');
+
+        Http::assertSentCount(3);
+        Http::assertSent(fn ($request) => substr_count($request['waypoints'] ?? '', '|') === 22);
+    }
+
+    public function test_a_refused_directions_request_is_not_cached(): void
+    {
+        Http::fake(['*' => Http::response(['status' => 'OVER_QUERY_LIMIT', 'routes' => []])]);
+
+        $this->getJson('/api/trips/directions/1')->assertStatus(502);
+        $this->getJson('/api/trips/directions/999')->assertStatus(502);
+
+        $this->assertSame(0, DB::table('cached_direction_legs')->count());
+        Http::assertSentCount(1);
+    }
+
+    /** Answers like the Directions API, using the requested points as addresses */
+    private function fakeGoogle(): void
+    {
+        Http::fake(function ($request) {
+            $points = array_values(array_filter([
+                $request['origin'],
+                ...explode('|', $request['waypoints'] ?? ''),
+                $request['destination'],
+            ]));
+
+            return Http::response(['status' => 'OK', 'routes' => [['legs' => array_map(fn ($i) => [
+                'distance' => ['value' => 1000],
+                'start_address' => $points[$i],
+                'end_address' => $points[$i + 1],
+                'steps' => [['polyline' => ['points' => 'x']]],
+            ], range(0, count($points) - 2))]]]);
+        });
     }
 
     public function test_a_broken_feed_leaves_existing_data_alone(): void
