@@ -1,6 +1,6 @@
-FROM php:8.3.22-fpm-bullseye
+FROM php:8.6-fpm-trixie
 
-ARG COMPOSER_VERSION=2.8.6
+ARG COMPOSER_VERSION=2.11.3
 ENV NODE_VERSION=20.20.0
 ARG CRON_LOG_DIRECTORY=/var/log/cron
 ARG PROJECT_DIRECTORY=/srv/www
@@ -15,7 +15,6 @@ RUN grep -qxF 'Fortinet_CA_SSL.cer' /etc/ca-certificates.conf || echo 'Fortinet_
 # Install dependencies
 RUN apt-get update && apt-get -y install \
     libxml2-dev  \
-    libmcrypt-dev  \
     dos2unix  \
     nano  \
     zip  \
@@ -31,7 +30,7 @@ RUN apt-get update && apt-get -y install \
     libzip-dev  \
     libpng-dev  \
     libjpeg-dev \
-    libfreetype6-dev  \
+    libfreetype-dev  \
     libonig-dev  \
     libxslt1-dev  \
     libssl-dev \
@@ -50,14 +49,11 @@ RUN curl -L https://github.com/axllent/mailpit/releases/latest/download/mailpit-
 # Install PHP Extensions:
 # Only compile those that require custom build (e.g., gd, ldap, soap)
 RUN docker-php-ext-configure gd --with-freetype --with-jpeg && \
-    docker-php-ext-install bcmath curl gd ldap soap zip pdo pdo_mysql intl exif pcntl
+    docker-php-ext-install bcmath curl gd ldap mbstring soap zip pdo pdo_mysql intl exif pcntl
 
 
 # Enable optional extensions (if needed)
 RUN docker-php-ext-enable ldap
-
-# Install Redis & Xdebug
-RUN pecl install redis && docker-php-ext-enable redis
 
 # Install Composer
 RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --version=${COMPOSER_VERSION} --filename=composer

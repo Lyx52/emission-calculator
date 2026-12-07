@@ -40,10 +40,11 @@ rm -f public/hot
 
 yarn build
 
-npx concurrently -c "#93c5fd,#c4b5fd,#fb7185" -n server,queue,logs \
+npx concurrently -c "#93c5fd,#c4b5fd,#fb7185,#fdba74" -n server,queue,logs,schedule \
 "php artisan serve --host=0.0.0.0 --port=8000" \
 "php artisan queue:listen --queue=default,emails,exports --tries=1" \
-"php artisan pail --timeout=0"
+"php artisan pail --timeout=0" \
+"php artisan schedule:work"
 
 
 # Start cron

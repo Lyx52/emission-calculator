@@ -35,11 +35,16 @@ return [
         ],
     ],
 
+    // Latvian intercity and regional bus timetable, published by Autotransporta direkcija (CC0)
+    'gtfs' => [
+        'url' => env('GTFS_URL', 'https://www.atd.lv/sites/default/files/GTFS/gtfs-latvia-lv.zip'),
+    ],
+
     'google' => [
         'maps' => [
             'public_key' => env('GOOGLE_MAPS_API_PUBLIC_KEY'),
             'key' => env('GOOGLE_MAPS_API_KEY'),
-            'url' => env('GOOGLE_MAPS_API_URL'),
+            'url' => env('GOOGLE_MAPS_API_URL') ?: 'https://maps.googleapis.com',
         ]
     ],
 

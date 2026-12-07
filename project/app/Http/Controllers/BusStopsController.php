@@ -2,51 +2,38 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\BusStop;
-use App\Models\BusStopTime;
-use Illuminate\Database\Query\JoinClause;
+use App\Services\Timetable;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class BusStopsController extends Controller
 {
-    public function query(Request $request) {
+    public function __construct(private readonly Timetable $timetable) {}
+
+    public function query(Request $request): JsonResponse {
         $payload = $request->validate([
-            'query' => 'required|string',
+            'query' => 'required|string|max:100',
             'from' => 'nullable|integer',
         ]);
 
-        if (isset($payload['from'])) {
-            $fromQuery = BusStopTime::query()
-                ->select(['trip_id', 'stop_sequence'])
-                ->where('stop_id', $payload['from']);
+        return new JsonResponse($this->timetable->searchStops(
+            $payload['query'],
+            isset($payload['from']) ? (int) $payload['from'] : null,
+        ));
+    }
 
-            $query = BusStopTime::query()
-                ->leftJoinRelationship('trip.route')
-                ->leftJoinRelationship('stop')
-                ->leftJoinSub($fromQuery, 'tripSub', function (JoinClause $join) {
-                   $join
-                       ->on('tripSub.stop_sequence', '>', 'bus_stop_times.stop_sequence')
-                       ->on('tripSub.trip_id', '=', 'bus_stop_times.trip_id');
-                })
-                ->whereNotNull('tripSub.trip_id')
-                ->whereLike('bus_stops.stop_name', "%{$payload['query']}%")
-                ->limit(100)
-                ->selectRaw("bus_stop_times.id AS id")
-                ->selectRaw("CONCAT(bus_routes.route_long_name, ' - ', bus_stops.stop_name) AS stop_full_name");
-        } else {
-            $query = BusStop::query()
-                ->whereLike('bus_stops.stop_name', "%{$payload['query']}%")
-                ->limit(100)
-                ->select([
-                    'bus_stops.id AS id' ,
-                    'bus_stops.stop_name AS stop_full_name'
-                ]);
-        }
+    public function show(Request $request, int $group): JsonResponse {
+        $payload = $request->validate(['date' => 'required|date_format:Y-m-d']);
 
-        return new JsonResponse($query
-            ->pluck('stop_full_name', 'id')
-            ->toArray()
-        );
+        $stop = DB::table('bus_stop_groups')->where('id', $group)->first(['id', 'name', 'hint', 'lat', 'lon']);
+        abort_if($stop === null, 404);
+
+        return new JsonResponse([
+            'stop' => $stop,
+            'routes' => $this->timetable->routesAtStop($group),
+            'departures' => $this->timetable->departures($group, CarbonImmutable::parse($payload['date'])),
+        ]);
     }
 }

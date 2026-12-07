@@ -2,6 +2,8 @@ services:
   app:
     container_name: app
     image: emission-calculator-app:latest
+    # Also runs the daily timetable import, so it must come back after a reboot
+    restart: unless-stopped
     networks:
       - app-network
     build:

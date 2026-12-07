@@ -38,14 +38,6 @@ return [
             'report' => false,
         ],
 
-        'seed_data' => [
-            'driver' => 'local',
-            'root' => storage_path('app/seed'),
-            'serve' => true,
-            'throw' => false,
-            'report' => true,
-        ],
-
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

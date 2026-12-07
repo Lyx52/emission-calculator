@@ -1,6 +1,6 @@
-FROM php:8.3.22-fpm-bullseye
+FROM php:8.6-fpm-trixie
 
-ARG COMPOSER_VERSION=2.8.6
+ARG COMPOSER_VERSION=2.11.3
 ENV NODE_VERSION=20.20.0
 
 WORKDIR /srv/www
@@ -8,7 +8,6 @@ WORKDIR /srv/www
 # Install dependencies
 RUN apt-get update && apt-get -y install \
     libxml2-dev  \
-    libmcrypt-dev  \
     dos2unix  \
     nano  \
     zip  \
@@ -24,7 +23,7 @@ RUN apt-get update && apt-get -y install \
     libzip-dev  \
     libpng-dev  \
     libjpeg-dev \
-    libfreetype6-dev  \
+    libfreetype-dev  \
     libonig-dev  \
     libxslt1-dev  \
     libssl-dev \
@@ -47,16 +46,12 @@ RUN docker-php-ext-install -j$(nproc) \
     pcntl \
     curl \
     exif \
-    gd \
+    mbstring \
     pdo_mysql \
-    opcache \
     intl \
     zip \
     bcmath \
     soap
-
-# Install Redis & Xdebug
-RUN pecl install redis && pecl install xdebug && docker-php-ext-enable redis xdebug
 
 # Install Composer
 RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --version=${COMPOSER_VERSION} --filename=composer
@@ -90,7 +85,6 @@ COPY ./docker/start-container-development /usr/local/bin/start-container
 RUN dos2unix /usr/local/bin/start-container
 COPY ./docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 COPY ./docker/php/custom.ini /usr/local/etc/php/conf.d/custom.ini
-COPY ./docker/php/xdebug.ini /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini
 RUN chmod +x /usr/local/bin/start-container
 
 COPY ./project /srv/www

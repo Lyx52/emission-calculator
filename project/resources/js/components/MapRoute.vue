@@ -1,102 +1,119 @@
 <template>
-    <div ref="mapRef" style="width: 100%; height: 500px; border-radius: 8px;"></div>
+    <div>
+        <div ref="mapRef" style="width: 100%; height: 500px; border-radius: 8px;"></div>
+        <p v-if="unavailable" class="text-sm text-gray-500">Karte nav pieejama.</p>
+    </div>
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue';
-import { storeToRefs } from 'pinia';
-import {useDirectionStore} from "../stores/directionStore.js";
-import {useTripStore} from "../stores/tripStore.js";
+import {ref, onMounted, onUnmounted, watch} from 'vue';
+import {useTimetableStore} from "../stores/timetableStore.js";
 
+const store = useTimetableStore();
 const mapRef = ref(null);
+const unavailable = ref(false);
 let map = null;
-let markers = [];
-let lines = [];
+let overlays = [];
+let timer = null;
 
-const directionStore = useDirectionStore();
-const { legs, points } = storeToRefs(directionStore);
-
-const tripStore = useTripStore();
-const { fromStopIndex, toStopIndex } = storeToRefs(tripStore);
-
-const initMap = () => {
-    map = new google.maps.Map(mapRef.value, {
-        center: { lat: 56.8796, lng: 24.6032 },
-        zoom: 7,
-    });
+const clear = () => {
+    overlays.forEach(overlay => overlay.setMap(null));
+    overlays = [];
 };
 
-const clearLines = () => {
-    lines.forEach(l => l.setMap(null));
-    lines = [];
-}
-
-const clearMarkers = () => {
-    markers.forEach(m => m.setMap(null));
-    markers = [];
+const addLine = (path, strokeColor, zIndex) => {
+    overlays.push(new google.maps.Polyline({path, strokeColor, strokeWeight: 5, zIndex, map}));
 };
 
-const addLine = (path, strokeColor = "#4285F4") => {
-    const line = new google.maps.Polyline({
-        path: path,
-        strokeColor: strokeColor,
-        strokeWeight: 5,
-    });
-
-    line.setMap(map);
-
-    lines.push(line);
-
-    const bounds = new google.maps.LatLngBounds();
-    path.forEach(coords => bounds.extend(coords));
-    map.fitBounds(bounds);
-}
-
-const addMarker = (coordinates, iconOptions = {}) => {
+const addMarker = (stop, highlighted) => {
     const marker = new google.maps.Marker({
-        position: coordinates,
-        map: map,
+        position: {lat: stop.lat, lng: stop.lon},
+        title: stop.name,
+        map,
         icon: {
             path: google.maps.SymbolPath.CIRCLE,
-            scale: 5,
+            scale: highlighted ? 7 : 5,
             fillColor: "#FFFFFF",
             fillOpacity: 1,
             strokeWeight: 2,
-            strokeColor: "#4285F4",
-            ...iconOptions
+            strokeColor: highlighted ? "#de1212" : "#4285F4",
         },
     });
+    if (stop.group_id) {
+        marker.addListener('click', () => {
+            store.to = null;
+            store.setFrom({id: stop.group_id, name: stop.name, lat: stop.lat, lon: stop.lon});
+        });
+    }
+    overlays.push(marker);
+};
 
-    markers.push(marker);
-}
+// Index of the path point closest to a stop, searching from `start`
+const nearest = (path, stop, start = 0) => {
+    let best = start;
+    let bestDistance = Infinity;
+    for (let i = start; i < path.length; i++) {
+        const distance = (path[i].lat() - stop.lat) ** 2 + ((path[i].lng() - stop.lon) * 0.55) ** 2;
+        if (distance < bestDistance) {
+            best = i;
+            bestDistance = distance;
+        }
+    }
+    return best;
+};
 
-watch([legs, points, fromStopIndex, toStopIndex], ([newLegs, newCoordinates, newFromStopIndex, newToStopIndex]) => {
-    if (!map) {
+const draw = () => {
+    if (!map) return;
+    clear();
+
+    const trip = store.trip;
+    if (!trip) {
+        const stop = store.board?.stop ?? store.from;
+        if (stop?.lat) {
+            addMarker(stop, true);
+            map.setCenter({lat: stop.lat, lng: stop.lon});
+            map.setZoom(14);
+        }
         return;
     }
 
-    clearLines();
-    for (let i = 0; i < newLegs.length; i++) {
-        let color = i >= newToStopIndex && i <= newFromStopIndex ? "#de1212" : "#4285F4";
-        const leg = newLegs[i];
-        let polylines = [];
-        for (const step of (leg?.steps ?? [])) {
-            polylines = [...polylines, ...google.maps.geometry.encoding.decodePath(step?.polyline?.points ?? '')];
-        }
+    const path = trip.polyline
+        ? google.maps.geometry.encoding.decodePath(trip.polyline)
+        : trip.stops.map(stop => new google.maps.LatLng(stop.lat, stop.lon));
+    addLine(path, "#4285F4", 1);
 
-        addLine(polylines, color);
+    const from = store.fromIndex;
+    const to = store.toIndex;
+    if (from >= 0 && to >= 0) {
+        const start = nearest(path, trip.stops[from]);
+        addLine(path.slice(start, nearest(path, trip.stops[to], start) + 1), "#de1212", 2);
     }
 
-    clearMarkers();
-    for (const coordinates of newCoordinates) {
-        addMarker(coordinates);
-    }
-}, { deep: true });
+    const bounds = new google.maps.LatLngBounds();
+    trip.stops.forEach((stop, index) => {
+        addMarker(stop, index === from || index === to);
+        bounds.extend({lat: stop.lat, lng: stop.lon});
+    });
+    map.fitBounds(bounds);
+};
 
+watch(() => [store.trip, store.segment, store.board, store.from], draw);
 
+// The Maps script loads asynchronously, so wait for it before creating the map
 onMounted(() => {
-    if (window.google) {
-        initMap();
-    }
+    let attempts = 0;
+    const init = () => {
+        if (window.google?.maps?.Map && window.google.maps.geometry) {
+            map = new google.maps.Map(mapRef.value, {center: {lat: 56.8796, lng: 24.6032}, zoom: 7});
+            draw();
+        } else if (++attempts < 50) {
+            timer = setTimeout(init, 200);
+        } else {
+            unavailable.value = true;
+        }
+    };
+    init();
 });
+
+onUnmounted(() => clearTimeout(timer));
 </script>
