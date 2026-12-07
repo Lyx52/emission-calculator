@@ -6,6 +6,7 @@ import TripList from "./components/TripList.vue";
 import TripCard from "./components/TripCard.vue";
 import TripStops from "./components/TripStops.vue";
 import MapRoute from "./components/MapRoute.vue";
+import GhgCalculator from "./components/GhgCalculator.vue";
 import {useTimetableStore} from "./stores/timetableStore.js";
 
 const store = useTimetableStore();
@@ -24,6 +25,7 @@ onMounted(() => store.init());
         <DatePicker/>
         <TripList/>
         <TripCard/>
+        <GhgCalculator/>
         <MapRoute/>
         <TripStops/>
     </div>

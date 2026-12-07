@@ -142,6 +142,11 @@ export const useTimetableStore = defineStore('timetable', {
         toIndex(state) {
             return state.trip?.stops.findIndex(stop => stop.sequence === state.segment?.to) ?? -1;
         },
+        // Road kilometres between the chosen stops, or null when unknown
+        segmentDistance() {
+            if (!this.distances || this.fromIndex < 0 || this.toIndex < 0) return null;
+            return Math.round((this.distances[this.toIndex] - this.distances[this.fromIndex]) * 100) / 100;
+        },
         // Kilometres from the first stop to each stop, or null without matching directions
         distances(state) {
             if (!state.trip || state.legs.length !== state.trip.stops.length - 1) return null;
