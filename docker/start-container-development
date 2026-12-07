@@ -35,13 +35,15 @@ php artisan filament:assets
 
 yarn install
 
+# Serve the built assets: a leftover hot file points Laravel at a Vite dev server
+rm -f public/hot
+
 yarn build
 
-npx concurrently -c "#93c5fd,#c4b5fd,#fb7185,#fdba74,#fd93dd" -n server,queue,logs,vite \
+npx concurrently -c "#93c5fd,#c4b5fd,#fb7185" -n server,queue,logs \
 "php artisan serve --host=0.0.0.0 --port=8000" \
 "php artisan queue:listen --queue=default,emails,exports --tries=1" \
-"php artisan pail --timeout=0" \
-"yarn dev --host 0.0.0.0 --port 5173"
+"php artisan pail --timeout=0"
 
 
 # Start cron
