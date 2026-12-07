@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\GoogleMapsDirectionsService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -14,3 +15,8 @@ Schedule::command('gtfs:import')
     ->timezone('Europe/Riga')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/gtfs-import.log'));
+
+// Hourly, so an expired result is not kept around much past its expiry
+Schedule::call(fn () => GoogleMapsDirectionsService::prune())
+    ->hourly()
+    ->name('prune-direction-legs');

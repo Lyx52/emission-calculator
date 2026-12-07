@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Services\GoogleMapsDirectionsService;
 use App\Services\GtfsImporter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -161,6 +162,45 @@ class GtfsTest extends TestCase
 
         Http::assertSentCount(3);
         Http::assertSent(fn ($request) => substr_count($request['waypoints'] ?? '', '|') === 22);
+    }
+
+    public function test_each_cached_leg_expires_thirty_days_after_it_was_fetched(): void
+    {
+        $this->fakeGoogle();
+        $this->travelTo('2026-12-07 12:00:00');
+        $this->getJson('/api/trips/directions/1')->assertOk();
+
+        // Using the cache does not extend it
+        $this->travelTo('2027-01-06 11:59:00');
+        $this->getJson('/api/trips/directions/1')->assertOk();
+        Http::assertSentCount(1);
+
+        // One leg was fetched later than the other: only the older one is asked for again
+        DB::table('cached_direction_legs')
+            ->where('pair', '56.10000,24.10000>56.20000,24.20000')
+            ->update(['updated_at' => '2026-12-20 12:00:00']);
+        $this->travelTo('2027-01-06 12:01:00');
+        $this->getJson('/api/trips/directions/1')->assertOk()->assertJsonCount(2, 'legs');
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request) => $request['destination'] === '56.10000,24.10000' && !isset($request['waypoints']));
+
+        // The refreshed leg starts a new thirty days
+        $this->getJson('/api/trips/directions/1')->assertOk();
+        Http::assertSentCount(2);
+    }
+
+    public function test_pruning_removes_only_expired_legs(): void
+    {
+        $this->fakeGoogle();
+        $this->travelTo('2026-12-07 12:00:00');
+        $this->getJson('/api/trips/directions/1')->assertOk();
+        $this->travelTo('2026-12-20 12:00:00');
+        $this->getJson('/api/trips/directions/4')->assertOk();
+
+        $this->travelTo('2027-01-06 12:00:00');
+
+        $this->assertSame(2, GoogleMapsDirectionsService::prune());
+        $this->assertSame(['57.00000,27.00000>57.40000,27.00000'], DB::table('cached_direction_legs')->pluck('pair')->all());
     }
 
     public function test_a_refused_directions_request_is_not_cached(): void

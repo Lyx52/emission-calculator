@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\GoogleMapsDirectionsContract;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -10,7 +11,8 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Road directions along a trip's stops. Every leg between two consecutive stops is cached
- * on its own, so Google is only asked about stretches that no earlier request covered.
+ * on its own and expires on its own, so Google is only asked about stretches that are
+ * new or have expired.
  */
 class GoogleMapsDirectionsService implements GoogleMapsDirectionsContract
 {
@@ -38,6 +40,7 @@ class GoogleMapsDirectionsService implements GoogleMapsDirectionsContract
 
         $legs = DB::table('cached_direction_legs')
             ->whereIn('pair', $pairs)
+            ->where('updated_at', '>', self::expiredBefore())
             ->pluck('leg', 'pair')
             ->map(fn (string $leg) => json_decode($leg, true))
             ->all();
@@ -62,6 +65,19 @@ class GoogleMapsDirectionsService implements GoogleMapsDirectionsContract
         }
 
         return ['legs' => array_map(fn ($pair) => $legs[$pair], $pairs)];
+    }
+
+    /** Deletes expired legs, including those no trip uses any more */
+    public static function prune(): int
+    {
+        return DB::table('cached_direction_legs')
+            ->where('updated_at', '<=', self::expiredBefore())
+            ->delete();
+    }
+
+    private static function expiredBefore(): CarbonInterface
+    {
+        return now()->subDays(config('services.google.maps.cache_days'));
     }
 
     /**

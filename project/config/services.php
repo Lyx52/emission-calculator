@@ -45,6 +45,8 @@ return [
             'public_key' => env('GOOGLE_MAPS_API_PUBLIC_KEY'),
             'key' => env('GOOGLE_MAPS_API_KEY'),
             'url' => env('GOOGLE_MAPS_API_URL') ?: 'https://maps.googleapis.com',
+            // How long each cached Directions leg is used, counted from when it was fetched
+            'cache_days' => (int) (env('GOOGLE_DIRECTIONS_CACHE_DAYS') ?: 30),
         ]
     ],
 
