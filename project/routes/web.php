@@ -8,7 +8,8 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('api')->group(function () {
     Route::get('/meta', [TripController::class, 'meta']);
     Route::get('/journeys', [TripController::class, 'journeys']);
-    Route::get('/emissions', EmissionsController::class);
+    Route::get('/emissions', [EmissionsController::class, 'calculate']);
+    Route::get('/emissions/factors', [EmissionsController::class, 'factors']);
 
     Route::prefix('stops')->group(function () {
         Route::get('/query', [BusStopsController::class, 'query']);

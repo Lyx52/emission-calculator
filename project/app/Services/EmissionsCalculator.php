@@ -8,51 +8,62 @@ namespace App\Services;
  */
 class EmissionsCalculator
 {
+    /** The values of a scenario that a visitor may replace with their own */
+    public const EDITABLE = ['per_km', 'biogenic_fraction', 'ttw_fossil', 'wtt_fossil', 'wtt_biogenic'];
+
     /**
-     * @return list<array<string, float|string>> one unrounded result per scenario
+     * @param array<string, array<string, float|string>> $overrides values replacing the defaults, per scenario id
+     * @return list<array<string, float|string|null>> one unrounded result per scenario; the
+     *         emissions are null for a scenario whose consumption is unknown
      */
-    public function calculate(float $distanceKm, int $passengers): array
+    public function calculate(float $distanceKm, int $passengers, array $overrides = []): array
     {
         $scenarios = config('emissions.scenarios');
-        $baseline = $this->wtw($scenarios[config('emissions.baseline')], $distanceKm);
+        foreach ($scenarios as $id => $scenario) {
+            $scenarios[$id] = array_merge($scenario, array_map(floatval(...), $overrides[$id] ?? []));
+        }
+
+        $baseline = $this->emissions($scenarios[config('emissions.baseline')], $distanceKm)['wtw_kg'];
 
         $results = [];
         foreach ($scenarios as $id => $scenario) {
-            $energy = $distanceKm * $scenario['per_km'];                    // (1), (2)
-            $ttw = $energy * $this->factor($scenario, 'ttw');               // (3) + (4)
-            $wtt = $energy * $this->factor($scenario, 'wtt');               // (5) + (6)
-            $wtw = $ttw + $wtt;                                             // (7), (8)
+            $emissions = $this->emissions($scenario, $distanceKm);
+            $wtw = $emissions['wtw_kg'];
+            $known = $wtw !== null;
 
             $results[] = [
                 'id' => $id,
                 'name' => $scenario['name'],
-                'energy' => $energy,
                 'unit' => $scenario['unit'],
-                'ttw_kg' => $ttw,
-                'wtt_kg' => $wtt,
-                'wtw_kg' => $wtw,
+                ...$emissions,
                 // Reported beside the per passenger-km figure, which depends on the load
-                'per_km_kg' => $wtw / $distanceKm,
-                'per_passenger_kg' => $wtw / $passengers,                    // (9)
-                'per_passenger_km_kg' => $wtw / ($passengers * $distanceKm), // (10)
-                'change_percent' => ($wtw - $baseline) / $baseline * 100,
+                'per_km_kg' => $known ? $wtw / $distanceKm : null,
+                'per_passenger_kg' => $known ? $wtw / $passengers : null,                    // (9)
+                'per_passenger_km_kg' => $known ? $wtw / ($passengers * $distanceKm) : null, // (10)
+                // Nothing to compare with if the baseline is unknown or edited down to zero
+                'change_percent' => $known && $baseline > 0 ? ($wtw - $baseline) / $baseline * 100 : null,
             ];
         }
 
         return $results;
     }
 
-    private function wtw(array $scenario, float $distanceKm): float
+    /**
+     * @return array{energy: ?float, ttw_kg: ?float, wtt_kg: ?float, wtw_kg: ?float}
+     */
+    private function emissions(array $scenario, float $distanceKm): array
     {
-        return $distanceKm * $scenario['per_km']
-            * ($this->factor($scenario, 'ttw') + $this->factor($scenario, 'wtt'));
-    }
+        if ($scenario['per_km'] === null) {
+            return ['energy' => null, 'ttw_kg' => null, 'wtt_kg' => null, 'wtw_kg' => null];
+        }
 
-    /** Emission factor weighted by the fossil and biogenic shares of the fuel */
-    private function factor(array $scenario, string $stage): float
-    {
         $biogenic = $scenario['biogenic_fraction'];
+        $energy = $distanceKm * $scenario['per_km'];                        // (1), (2)
+        // Only the fossil share counts at the exhaust
+        $ttw = $energy * (1 - $biogenic) * $scenario['ttw_fossil'];         // (3) + (4)
+        $wtt = $energy * ((1 - $biogenic) * $scenario['wtt_fossil']
+                + $biogenic * $scenario['wtt_biogenic']);                   // (5) + (6)
 
-        return (1 - $biogenic) * $scenario["{$stage}_fossil"] + $biogenic * $scenario["{$stage}_biogenic"];
+        return ['energy' => $energy, 'ttw_kg' => $ttw, 'wtt_kg' => $wtt, 'wtw_kg' => $ttw + $wtt]; // (7), (8)
     }
 }

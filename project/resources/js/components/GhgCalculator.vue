@@ -1,8 +1,10 @@
 <script setup>
-import {ref, watch} from "vue";
+import {onMounted, ref, watch} from "vue";
 import {useTimetableStore} from "../stores/timetableStore.js";
+import EmissionFactors from "./EmissionFactors.vue";
 
 const store = useTimetableStore();
+const STORAGE_KEY = 'emissions.factors';
 
 const distance = ref('');
 const passengers = ref(40);
@@ -10,8 +12,39 @@ const passengers = ref(40);
 const source = ref('');
 const results = ref(null);
 const failed = ref(false);
+const scenarios = ref([]);
+// Factors this visitor has changed, kept in their browser
+const overrides = ref(loadOverrides());
 let timer = null;
 let latest = 0;
+
+function loadOverrides() {
+    try {
+        const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        return stored && typeof stored === 'object' ? stored : {};
+    } catch {
+        return {};
+    }
+}
+
+watch(overrides, (value) => {
+    try {
+        if (Object.keys(value).length) localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+        else localStorage.removeItem(STORAGE_KEY);
+    } catch (error) {
+        console.warn(error); // storage can be unavailable; the values still apply until reload
+    }
+});
+
+onMounted(async () => {
+    try {
+        const response = await fetch('/api/emissions/factors', {headers: {Accept: 'application/json'}});
+        if (!response.ok) throw new Error(response.status);
+        scenarios.value = (await response.json()).scenarios;
+    } catch (error) {
+        console.error(error);
+    }
+});
 
 // Follow the selected journey, and drop its distance when the selection goes away
 watch(() => store.segmentDistance, (kilometres) => {
@@ -24,16 +57,21 @@ watch(() => store.segmentDistance, (kilometres) => {
     }
 }, {immediate: true});
 
-watch([distance, passengers], () => {
+watch([distance, passengers, overrides], () => {
     clearTimeout(timer);
     const request = ++latest;
     failed.value = false;
-    results.value = null;
 
-    if (!(distance.value > 0) || !(passengers.value >= 1)) return;
+    if (!(distance.value > 0) || !(passengers.value >= 1)) {
+        results.value = null;
+        return;
+    }
 
     timer = setTimeout(async () => {
         const params = new URLSearchParams({distance: distance.value, passengers: passengers.value});
+        for (const [id, fields] of Object.entries(overrides.value)) {
+            for (const [field, value] of Object.entries(fields)) params.set(`factors[${id}][${field}]`, value);
+        }
         try {
             const response = await fetch(`/api/emissions?${params}`, {headers: {Accept: 'application/json'}});
             if (!response.ok) throw new Error(response.status);
@@ -41,16 +79,21 @@ watch([distance, passengers], () => {
             if (request === latest) results.value = data.results;
         } catch (error) {
             console.error(error);
-            if (request === latest) failed.value = true;
+            if (request === latest) {
+                results.value = null;
+                failed.value = true;
+            }
         }
     }, 250);
 }, {immediate: true});
 
-const number = (value, digits) => value.toLocaleString('lv-LV', {
+const number = (value, digits) => value === null ? '—' : value.toLocaleString('lv-LV', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
 });
-const change = (value) => Math.abs(value) < 0.05 ? '—' : `${value > 0 ? '+' : '−'}${number(Math.abs(value), 1)} %`;
+const change = (value) => value === null || Math.abs(value) < 0.05
+    ? '—'
+    : `${value > 0 ? '+' : '−'}${number(Math.abs(value), 1)} %`;
 
 const inputClass = 'mt-1 w-32 rounded-md border px-3 py-2 text-sm border-gray-300 bg-white text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white';
 const headClass = 'px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300';
@@ -74,13 +117,20 @@ const cellClass = 'px-4 py-3 whitespace-nowrap text-sm tabular-nums';
             <p v-if="source" class="text-sm text-gray-500 pb-2">No izvēlētā brauciena: {{ source }}</p>
         </div>
 
-        <p v-if="failed" class="text-sm text-red-600">Aprēķins neizdevās. Pārbaudiet attālumu un pasažieru skaitu.</p>
+        <EmissionFactors v-if="scenarios.length" :scenarios="scenarios" v-model:overrides="overrides"/>
+
+        <p v-if="failed" class="text-sm text-red-600">
+            Aprēķins neizdevās. Pārbaudiet attālumu, pasažieru skaitu un mainītos faktorus.
+            <button v-if="Object.keys(overrides).length" type="button" class="underline" @click="overrides = {}">
+                Atjaunot noklusējumus
+            </button>
+        </p>
         <p v-else-if="!results" class="text-sm text-gray-500">
             Izvēlieties braucienu starp divām pieturām vai ievadiet attālumu.
         </p>
 
         <div v-else class="overflow-x-auto border rounded-lg border-gray-200 dark:border-gray-700">
-            <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+            <table data-testid="results" class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                 <thead class="bg-gray-50 dark:bg-gray-800">
                 <tr>
                     <th :class="headClass">Autobuss</th>
@@ -97,14 +147,19 @@ const cellClass = 'px-4 py-3 whitespace-nowrap text-sm tabular-nums';
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700 bg-white dark:bg-gray-900">
                 <tr v-for="row in results" :key="row.id">
                     <td :class="[cellClass, 'font-medium']">{{ row.name }}</td>
-                    <td :class="cellClass">{{ number(row.energy, 1) }} {{ row.unit }}</td>
-                    <td :class="cellClass">{{ number(row.ttw_kg, 1) }}</td>
-                    <td :class="cellClass">{{ number(row.wtt_kg, 1) }}</td>
-                    <td :class="[cellClass, 'font-bold']">{{ number(row.wtw_kg, 1) }}</td>
-                    <td :class="cellClass">{{ number(row.per_km_kg, 3) }}</td>
-                    <td :class="cellClass">{{ number(row.per_passenger_kg, 2) }}</td>
-                    <td :class="cellClass">{{ number(row.per_passenger_km_kg, 3) }}</td>
-                    <td :class="cellClass">{{ change(row.change_percent) }}</td>
+                    <td v-if="row.energy === null" colspan="8" :class="[cellClass, 'text-gray-500']">
+                        Ievadiet patēriņu sadaļā “Emisiju faktori un patēriņš”.
+                    </td>
+                    <template v-else>
+                        <td :class="cellClass">{{ number(row.energy, 1) }} {{ row.unit }}</td>
+                        <td :class="cellClass">{{ number(row.ttw_kg, 1) }}</td>
+                        <td :class="cellClass">{{ number(row.wtt_kg, 1) }}</td>
+                        <td :class="[cellClass, 'font-bold']">{{ number(row.wtw_kg, 1) }}</td>
+                        <td :class="cellClass">{{ number(row.per_km_kg, 3) }}</td>
+                        <td :class="cellClass">{{ number(row.per_passenger_kg, 2) }}</td>
+                        <td :class="cellClass">{{ number(row.per_passenger_km_kg, 3) }}</td>
+                        <td :class="cellClass">{{ change(row.change_percent) }}</td>
+                    </template>
                 </tr>
                 </tbody>
             </table>
@@ -112,9 +167,7 @@ const cellClass = 'px-4 py-3 whitespace-nowrap text-sm tabular-nums';
 
         <p class="text-xs text-gray-500">
             TTW: izplūdes gāzes, WTT: degvielas vai elektrības ražošana un piegāde, WTW: kopā.
-            Patēriņš: dīzelis 28 l/100 km, elektroautobuss 1,3 kWh/km.
             Metodika: Rucins u.c. (2026), balstīta uz ISO 14083 un EN 16258.
-            Elektrības emisiju faktors 0,12 kg CO₂e/kWh atvasināts no raksta rezultātiem.
         </p>
     </section>
 </template>
